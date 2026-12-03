@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>이어담 드라이브 열기 실험</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 16px}
+pre{background:#f4f4f4;padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+button,input{font:inherit;padding:8px 12px;margin:4px 0}input{width:100%;box-sizing:border-box}</style></head>
+<body>
+<h2>이어담 드라이브 "연결 앱으로 열기" 실험</h2>
+<p>드라이브에서 파일(또는 폴더)을 우클릭 → 연결 앱으로 열기 → 이어담으로 들어오면, 구글이 넘긴 값을 아래에 보여 주고 접근이 되는지 확인해요.</p>
+<h3>1. 구글이 넘긴 값 (state)</h3><pre id="state">(없음)</pre>
+<h3>2. 웹 클라이언트 ID</h3>
+<input id="cid" placeholder="xxxx.apps.googleusercontent.com (한 번만 넣으면 이 브라우저에 기억해요)">
+<button id="go">로그인하고 접근 확인</button>
+<h3>3. 결과</h3><pre id="out">(아직)</pre>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+const $=id=>document.getElementById(id), out=$('out');
+const log=s=>out.textContent+= '\n'+s;
+let state=null;
+const raw=new URLSearchParams(location.search).get('state');
+if(raw){try{state=JSON.parse(raw)}catch(e){state={parseError:String(e),raw}}
+  $('state').textContent=JSON.stringify(state,null,2)}
+$('cid').value=localStorage.getItem('cid')||'';
+async function api(token,path){
+  const r=await fetch('https://www.googleapis.com/drive/v3/'+path,{headers:{Authorization:'Bearer '+token}});
+  return {status:r.status,body:await r.json().catch(()=>null)};
+}
+$('go').onclick=()=>{
+  const cid=$('cid').value.trim(); if(!cid){alert('클라이언트 ID를 넣어 주세요');return}
+  localStorage.setItem('cid',cid); out.textContent='';
+  google.accounts.oauth2.initTokenClient({client_id:cid,scope:'https://www.googleapis.com/auth/drive.file',
+    callback: async resp=>{
+      if(resp.error){log('로그인 오류: '+JSON.stringify(resp));return}
+      const t=resp.access_token, ids=(state&&state.ids)||[];
+      if(!ids.length){log('state에 파일 ID가 없어요 (우클릭 → 열기로 들어와야 해요)');return}
+      for(const id of ids){
+        const f=await api(t,'files/'+id+'?fields=id,name,mimeType,size');
+        log('\n[파일] '+id+' → '+JSON.stringify(f));
+        if(f.body&&f.body.mimeType==='application/vnd.google-apps.folder'){
+          const l=await api(t,'files?q='+encodeURIComponent("'"+id+"' in parents and trashed=false")+'&fields=files(id,name,mimeType,size)&pageSize=100');
+          log('  폴더 안 목록 → '+JSON.stringify(l));
+        }
+      }
+      const all=await api(t,'files?fields=files(id,name,mimeType)&pageSize=100&spaces=drive');
+      log('\n[앱이 볼 수 있는 전체 파일] → '+JSON.stringify(all));
+    }}).requestAccessToken();
+};
+</script></body></html>
