@@ -1,48 +1,53 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>이어담 드라이브 열기 실험</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 16px}
-pre{background:#f4f4f4;padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-all}
-button,input{font:inherit;padding:8px 12px;margin:4px 0}input{width:100%;box-sizing:border-box}</style></head>
+<title>이어담 – 드라이브 파일 열기</title>
+<style>
+body{font:16px/1.6 system-ui,"Malgun Gothic",sans-serif;max-width:560px;margin:32px auto;padding:0 18px;color:#222}
+h1{font-size:22px;margin:0 0 4px}.sub{color:#666;margin:0 0 20px}
+.card{background:#f5f7fb;border-radius:12px;padding:16px;margin:14px 0}
+button{font:inherit;padding:12px 20px;border:0;border-radius:10px;background:#2f6fed;color:#fff;cursor:pointer}
+button[disabled]{opacity:.5}
+ul{padding-left:20px;margin:8px 0}.ok{color:#1a8f4c}.bad{color:#c0392b}small{color:#777}
+</style></head>
 <body>
-<h2>이어담 드라이브 "연결 앱으로 열기" 실험</h2>
-<p>드라이브에서 파일(또는 폴더)을 우클릭 → 연결 앱으로 열기 → 이어담으로 들어오면, 구글이 넘긴 값을 아래에 보여 주고 접근이 되는지 확인해요.</p>
-<h3>1. 구글이 넘긴 값 (state)</h3><pre id="state">(없음)</pre>
-<h3>2. 웹 클라이언트 ID</h3>
-<input id="cid" placeholder="xxxx.apps.googleusercontent.com (한 번만 넣으면 이 브라우저에 기억해요)">
-<button id="go">로그인하고 접근 확인</button>
-<h3>3. 결과</h3><pre id="out">(아직)</pre>
+<h1>이어담</h1><p class="sub">구글 드라이브에서 연 파일을 이어담에서 읽을 수 있게 허용해요.</p>
+<div class="card" id="files">파일 정보를 읽는 중…</div>
+<div class="card"><button id="go" disabled>허용하기</button>
+<p id="msg"></p></div>
+<div class="card"><b>허용한 뒤에는</b>
+<ol><li>이어담 앱을 열어요.</li><li>서재 → 구글 드라이브를 열어요.</li><li><b>드라이브에서 연 파일</b> 폴더에서 받아서 읽어요.</li></ol>
+<small>폴더째는 열 수 없어요. 드라이브에서 책 파일들을 모두 선택(Ctrl+A)한 뒤 우클릭 → 연결 앱으로 열기 → 이어담을 고르면 한꺼번에 허용돼요.</small></div>
+<small>이 페이지는 파일 내용을 저장하거나 서버로 보내지 않아요. 허용한 파일 이름만 이 화면에 보여요.<br>
+This page does not store or upload your files. It only grants Ieodam access to the files you opened from Drive.</small>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
-const $=id=>document.getElementById(id), out=$('out');
-const log=s=>out.textContent+= '\n'+s;
+const CLIENT_ID='1093482863702-6gg49f0nrl5lkjpk4v4cn7gt0r9v77mh.apps.googleusercontent.com';
+const $=id=>document.getElementById(id);
 let state=null;
 const raw=new URLSearchParams(location.search).get('state');
-if(raw){try{state=JSON.parse(raw)}catch(e){state={parseError:String(e),raw}}
-  $('state').textContent=JSON.stringify(state,null,2)}
-$('cid').value=localStorage.getItem('cid')||'';
-async function api(token,path){
-  const r=await fetch('https://www.googleapis.com/drive/v3/'+path,{headers:{Authorization:'Bearer '+token}});
-  return {status:r.status,body:await r.json().catch(()=>null)};
+if(raw){try{state=JSON.parse(raw)}catch(e){}}
+const ids=(state&&(state.ids||state.exportIds))||[];
+if(ids.length){$('files').textContent=ids.length+'개 파일을 열었어요. 아래 "허용하기"를 눌러 주세요.';$('go').disabled=false}
+else{$('files').innerHTML='열린 파일이 없어요. 드라이브에서 책 파일을 골라 우클릭 → <b>연결 앱으로 열기</b> → <b>이어담</b>으로 들어와 주세요.'}
+async function api(t,id){
+  const r=await fetch('https://www.googleapis.com/drive/v3/files/'+id+'?fields=id,name,size',{headers:{Authorization:'Bearer '+t}});
+  return {ok:r.ok,body:await r.json().catch(()=>null)};
 }
 $('go').onclick=()=>{
-  const cid=$('cid').value.trim(); if(!cid){alert('클라이언트 ID를 넣어 주세요');return}
-  localStorage.setItem('cid',cid); out.textContent='';
-  google.accounts.oauth2.initTokenClient({client_id:cid,scope:'https://www.googleapis.com/auth/drive.file',
-    callback: async resp=>{
-      if(resp.error){log('로그인 오류: '+JSON.stringify(resp));return}
-      const t=resp.access_token, ids=(state&&state.ids)||[];
-      if(!ids.length){log('state에 파일 ID가 없어요 (우클릭 → 열기로 들어와야 해요)');return}
+  $('go').disabled=true;$('msg').textContent='구글 로그인 창을 확인해 주세요…';
+  const retry=()=>{$('go').disabled=false};
+  google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:'https://www.googleapis.com/auth/drive.file',
+    error_callback:()=>{$('msg').innerHTML='<span class="bad">로그인이 취소됐어요. 다시 눌러 주세요.</span>';retry()},
+    callback:async resp=>{
+      if(resp.error){$('msg').innerHTML='<span class="bad">허용하지 못했어요: '+resp.error+'</span>';retry();return}
+      const list=document.createElement('ul');let okN=0;
       for(const id of ids){
-        const f=await api(t,'files/'+id+'?fields=id,name,mimeType,size');
-        log('\n[파일] '+id+' → '+JSON.stringify(f));
-        if(f.body&&f.body.mimeType==='application/vnd.google-apps.folder'){
-          const l=await api(t,'files?q='+encodeURIComponent("'"+id+"' in parents and trashed=false")+'&fields=files(id,name,mimeType,size)&pageSize=100');
-          log('  폴더 안 목록 → '+JSON.stringify(l));
-        }
+        const r=await api(resp.access_token,id);const li=document.createElement('li');
+        if(r.ok){okN++;li.textContent=r.body.name}else{li.className='bad';li.textContent='허용 실패: '+id}
+        list.append(li);
       }
-      const all=await api(t,'files?fields=files(id,name,mimeType)&pageSize=100&spaces=drive');
-      log('\n[앱이 볼 수 있는 전체 파일] → '+JSON.stringify(all));
+      $('msg').innerHTML='<span class="ok">'+okN+'개 파일을 이어담에서 읽을 수 있어요.</span>';
+      $('msg').append(list);
     }}).requestAccessToken();
 };
 </script></body></html>
